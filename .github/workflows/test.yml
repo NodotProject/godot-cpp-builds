@@ -1,0 +1,75 @@
+name: Test GDExtension Build Action
+
+on:
+  push:
+    branches: [ master, main ]
+  pull_request:
+    branches: [ master, main ]
+  workflow_dispatch:
+
+jobs:
+  test-action:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        godot-version: ['4.5-stable']
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup test godot-cpp directory
+        shell: bash
+        run: |
+          # Create a minimal godot-cpp structure for testing
+          mkdir -p godot-cpp/bin
+          echo "Test godot-cpp directory created"
+
+      - name: Test GDExtension Build Action
+        uses: ./
+        id: setup
+        with:
+          godot-version: ${{ matrix.godot-version }}
+          godot-cpp-path: './godot-cpp'
+          cache-enabled: 'true'
+
+      - name: Verify setup
+        shell: bash
+        run: |
+          echo "Checking if godot-cpp binaries were downloaded..."
+
+          if [ ! -d "${{ steps.setup.outputs.godot-cpp-path }}/bin" ]; then
+            echo "Error: bin directory not found"
+            exit 1
+          fi
+
+          # Check if at least one library file exists
+          if [ -z "$(ls -A ${{ steps.setup.outputs.godot-cpp-path }}/bin/*.a 2>/dev/null || ls -A ${{ steps.setup.outputs.godot-cpp-path }}/bin/*.lib 2>/dev/null)" ]; then
+            echo "Error: No library files found in bin directory"
+            exit 1
+          fi
+
+          echo "Success! Prebuilt binaries found:"
+          ls -lh ${{ steps.setup.outputs.godot-cpp-path }}/bin/
+
+          echo "Cache hit: ${{ steps.setup.outputs.cache-hit }}"
+
+      - name: Test cache on second run
+        uses: ./
+        id: setup-cached
+        with:
+          godot-version: ${{ matrix.godot-version }}
+          godot-cpp-path: './godot-cpp'
+          cache-enabled: 'true'
+
+      - name: Verify cache worked
+        shell: bash
+        run: |
+          echo "Second run cache hit: ${{ steps.setup-cached.outputs.cache-hit }}"
+          if [ "${{ steps.setup-cached.outputs.cache-hit }}" != "true" ]; then
+            echo "Warning: Cache was not hit on second run"
+          else
+            echo "Success! Cache is working correctly"
+          fi

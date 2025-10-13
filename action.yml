@@ -1,0 +1,52 @@
+name: 'Setup GDExtension Build Environment'
+description: 'Downloads and caches prebuilt godot-cpp binaries for faster GDExtension builds'
+branding:
+  icon: 'download-cloud'
+  color: 'blue'
+
+inputs:
+  godot-version:
+    description: 'Godot version to use (e.g., 4.5-stable, 4.4.1-stable)'
+    required: true
+    default: '4.5-stable'
+
+  godot-cpp-path:
+    description: 'Path where godot-cpp should be extracted'
+    required: false
+    default: './godot-cpp'
+
+  cache-enabled:
+    description: 'Enable caching of downloaded godot-cpp binaries'
+    required: false
+    default: 'true'
+
+outputs:
+  godot-cpp-path:
+    description: 'Path to the extracted godot-cpp directory'
+    value: ${{ steps.setup.outputs.godot-cpp-path }}
+
+  cache-hit:
+    description: 'Whether the cache was hit'
+    value: ${{ steps.cache.outputs.cache-hit }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Cache godot-cpp binaries
+      id: cache
+      if: inputs.cache-enabled == 'true'
+      uses: actions/cache@v4
+      with:
+        path: ${{ inputs.godot-cpp-path }}/bin
+        key: godot-cpp-${{ inputs.godot-version }}-${{ runner.os }}-${{ runner.arch }}
+
+    - name: Download and setup godot-cpp
+      id: setup
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        ${{ github.action_path }}/scripts/setup-godot-cpp.sh \
+          "${{ inputs.godot-version }}" \
+          "${{ inputs.godot-cpp-path }}"
+      env:
+        GITHUB_OUTPUT: ${{ github.output }}
