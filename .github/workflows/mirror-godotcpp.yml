@@ -23,7 +23,7 @@ jobs:
             | jq -r '.[].ref' | sed 's#refs/tags/##')
 
           # Only keep tags that end with "-stable" and contain no colon
-          filtered=$(echo "$all_tags" | grep -E '^[0-9].*-stable$' | grep -v ':')
+          filtered=$(echo "$all_tags" | grep -E '^godot-[0-9].*-stable$' | grep -v ':')
 
           if [ -z "$filtered" ]; then
             echo "No stable tags found!"
