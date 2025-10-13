@@ -108,8 +108,9 @@ jobs:
           cd godot-cpp-source
           scons platform=linux verbose=yes build_library=no
 
-          # Clean build artifacts but keep generated headers
-          scons -c
+          # Remove build artifacts but keep generated headers
+          rm -f .sconsign.dblite compile_commands.json
+          rm -rf __pycache__
 
           echo "✅ Headers generated"
 
