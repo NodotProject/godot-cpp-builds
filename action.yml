@@ -23,7 +23,7 @@ inputs:
 outputs:
   godot-cpp-path:
     description: 'Path to the extracted godot-cpp directory'
-    value: ${{ steps.setup.outputs.godot-cpp-path }}
+    value: ${{ inputs.godot-cpp-path }}
 
   cache-hit:
     description: 'Whether the cache was hit'
