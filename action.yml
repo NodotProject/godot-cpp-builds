@@ -1,5 +1,5 @@
-name: 'Setup GDExtension Build Environment'
-description: 'Downloads and caches prebuilt godot-cpp binaries for faster GDExtension builds'
+name: 'Godot C++ Prebuilt Binaries'
+description: 'Speed up your GDExtension builds with precompiled godot-cpp binaries. Automatically downloads and caches godot-cpp for all platforms (Linux, Windows, macOS, Android, iOS, Web).'
 branding:
   icon: 'download-cloud'
   color: 'blue'
