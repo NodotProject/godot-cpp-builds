@@ -1,0 +1,131 @@
+name: Mirror latest stable godot-cpp release
+
+on:
+  schedule:
+    - cron: "0 */6 * * *"  # Every 6 hours
+  workflow_dispatch:
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout mirror repo
+        uses: actions/checkout@v4
+
+      #######################################################
+      # 1️⃣  Find the latest *-stable tag in godot-cpp
+      #######################################################
+      - name: Get latest stable tag
+        id: get_latest_tag
+        run: |
+          all_tags=$(curl -s "https://api.github.com/repos/godotengine/godot-cpp/git/refs/tags" \
+            | jq -r '.[].ref' | sed 's#refs/tags/##')
+
+          # Only keep tags that end with "-stable" and contain no colon
+          filtered=$(echo "$all_tags" | grep -E '^[0-9].*-stable$' | grep -v ':')
+
+          if [ -z "$filtered" ]; then
+            echo "No stable tags found!"
+            exit 1
+          fi
+
+          latest_tag=$(echo "$filtered" | sort -V | tail -n 1)
+
+          echo "tag=$latest_tag" >> "$GITHUB_OUTPUT"
+          echo "Latest stable tag: $latest_tag"
+
+      #######################################################
+      # 2️⃣  Check if release already exists for this tag
+      #######################################################
+      - name: Check if release exists
+        id: check_release
+        run: |
+          tag="${{ steps.get_latest_tag.outputs.tag }}"
+          echo "Checking if release exists for tag $tag"
+
+          release_id=$(curl -s -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+            "https://api.github.com/repos/${{ github.repository }}/releases/tags/${tag}" \
+            | jq -r '.id')
+
+          if [ "$release_id" != "null" ] && [ -n "$release_id" ]; then
+            echo "Release already exists for $tag (ID: $release_id)"
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No release found for $tag, proceeding with mirror"
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      #######################################################
+      # 3️⃣  Get the latest successful workflow run for that tag
+      #######################################################
+      - name: Find latest successful workflow run
+        if: steps.check_release.outputs.exists == 'false'
+        id: get_run
+        run: |
+          tag="${{ steps.get_latest_tag.outputs.tag }}"
+          echo "Finding latest successful run for tag $tag"
+          run_id=$(curl -s "https://api.github.com/repos/godotengine/godot-cpp/actions/runs?branch=${tag}&status=success" \
+            | jq -r '.workflow_runs[0].id')
+
+          if [ -z "$run_id" ] || [ "$run_id" = "null" ]; then
+            echo "No successful run found for $tag"
+            exit 1
+          fi
+
+          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+          echo "Found run id: $run_id"
+
+      #######################################################
+      # 4️⃣  Download and unpack all artifacts from nightly.link
+      #######################################################
+      - name: Download godot-cpp artifacts
+        if: steps.check_release.outputs.exists == 'false'
+        run: |
+          run_id=${{ steps.get_run.outputs.run_id }}
+          tag=${{ steps.get_latest_tag.outputs.tag }}
+          mkdir -p artifacts
+
+          base="https://nightly.link/godotengine/godot-cpp/actions/runs/${run_id}"
+
+          urls=(
+            "${base}/godot-cpp-web-wasm32-release.cmake.zip"
+            "${base}/godot-cpp-web-wasm32-release.zip"
+            "${base}/godot-cpp-android-arm64-release.cmake.zip"
+            "${base}/godot-cpp-android-arm64-release.zip"
+            "${base}/godot-cpp-linux-glibc2.27-x86_64-release.cmake.zip"
+            "${base}/godot-cpp-linux-glibc2.27-x86_64-release.zip"
+            "${base}/godot-cpp-linux-mingw-x86_64-release.cmake.zip"
+            "${base}/godot-cpp-linux-mingw-x86_64-release.zip"
+            "${base}/godot-cpp-windows-msvc2019-x86_64-release.cmake.zip"
+            "${base}/godot-cpp-windows-msvc2019-x86_64-release.zip"
+            "${base}/godot-cpp-macos-universal-release.cmake.zip"
+            "${base}/godot-cpp-macos-universal-release.zip"
+            "${base}/godot-cpp-ios-arm64-release.cmake.zip"
+            "${base}/godot-cpp-ios-arm64-release.zip"
+          )
+
+          cd artifacts
+
+          for url in "${urls[@]}"; do
+            name=$(basename "$url")
+            echo "⬇️  Trying $name"
+            curl -Lf -O "$url" || echo "❌  Failed $name, skipping."
+          done
+
+      #######################################################
+      # 5️⃣  Create or update a release in this mirror repo
+      #######################################################
+      - name: Create / update release
+        if: steps.check_release.outputs.exists == 'false'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.get_latest_tag.outputs.tag }}
+          name: "godot-cpp ${{ steps.get_latest_tag.outputs.tag }}"
+          body: |
+            Mirror of godotengine/godot-cpp @ ${{ steps.get_latest_tag.outputs.tag }}
+
+            Includes prebuilt artifacts from the upstream successful CI run.
+          files: artifacts/**
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
