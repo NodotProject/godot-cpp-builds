@@ -86,34 +86,41 @@ jobs:
         run: |
           run_id=${{ steps.get_run.outputs.run_id }}
           tag=${{ steps.get_latest_tag.outputs.tag }}
-          mkdir -p artifacts
+          mkdir -p download_temp
+          mkdir -p godot-cpp-prebuilt
 
           base="https://nightly.link/godotengine/godot-cpp/actions/runs/${run_id}"
 
+          # Only download non-cmake files
           urls=(
-            "${base}/godot-cpp-web-wasm32-release.cmake.zip"
             "${base}/godot-cpp-web-wasm32-release.zip"
-            "${base}/godot-cpp-android-arm64-release.cmake.zip"
             "${base}/godot-cpp-android-arm64-release.zip"
-            "${base}/godot-cpp-linux-glibc2.27-x86_64-release.cmake.zip"
             "${base}/godot-cpp-linux-glibc2.27-x86_64-release.zip"
-            "${base}/godot-cpp-linux-mingw-x86_64-release.cmake.zip"
             "${base}/godot-cpp-linux-mingw-x86_64-release.zip"
-            "${base}/godot-cpp-windows-msvc2019-x86_64-release.cmake.zip"
             "${base}/godot-cpp-windows-msvc2019-x86_64-release.zip"
-            "${base}/godot-cpp-macos-universal-release.cmake.zip"
             "${base}/godot-cpp-macos-universal-release.zip"
-            "${base}/godot-cpp-ios-arm64-release.cmake.zip"
             "${base}/godot-cpp-ios-arm64-release.zip"
           )
 
-          cd artifacts
+          cd download_temp
 
           for url in "${urls[@]}"; do
             name=$(basename "$url")
-            echo "⬇️  Trying $name"
-            curl -Lf -O "$url" || echo "❌  Failed $name, skipping."
+            echo "⬇️  Downloading $name"
+            if curl -Lf -O "$url"; then
+              echo "📦 Extracting $name"
+              unzip -q "$name" -d ../godot-cpp-prebuilt/
+              rm "$name"
+            else
+              echo "❌  Failed $name, skipping."
+            fi
           done
+
+          cd ..
+          echo "🗜️  Creating final release archive"
+          zip -r godot-cpp-prebuilt-${tag}.zip godot-cpp-prebuilt/
+
+          echo "✅ Final archive created: godot-cpp-prebuilt-${tag}.zip"
 
       #######################################################
       # 5️⃣  Create or update a release in this mirror repo
@@ -128,6 +135,8 @@ jobs:
             Mirror of godotengine/godot-cpp @ ${{ steps.get_latest_tag.outputs.tag }}
 
             Includes prebuilt artifacts from the upstream successful CI run.
-          files: artifacts/**
+
+            All platform binaries are combined in a single archive for convenience.
+          files: godot-cpp-prebuilt-${{ steps.get_latest_tag.outputs.tag }}.zip
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
