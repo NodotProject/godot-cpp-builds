@@ -1,5 +1,5 @@
 name: 'Godot C++ Prebuilt Binaries'
-description: 'Speed up your GDExtension builds with precompiled godot-cpp binaries. Automatically downloads and caches godot-cpp for all platforms (Linux, Windows, macOS, Android, iOS, Web).'
+description: 'Speed up your GDExtension builds with precompiled godot-cpp binaries. Automatically downloads and caches godot-cpp for all platforms.'
 branding:
   icon: 'download-cloud'
   color: 'blue'
