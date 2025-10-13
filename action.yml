@@ -1,5 +1,5 @@
 name: 'Godot C++ Prebuilt Binaries'
-description: 'Speed up your GDExtension builds with precompiled godot-cpp binaries.'
+description: 'Speed up your GDExtension builds with godot-cpp source and precompiled binaries.'
 branding:
   icon: 'download-cloud'
   color: 'blue'
@@ -32,12 +32,12 @@ outputs:
 runs:
   using: 'composite'
   steps:
-    - name: Cache godot-cpp binaries
+    - name: Cache godot-cpp
       id: cache
       if: inputs.cache-enabled == 'true'
       uses: actions/cache@v4
       with:
-        path: ${{ inputs.godot-cpp-path }}/bin
+        path: ${{ inputs.godot-cpp-path }}
         key: godot-cpp-${{ inputs.godot-version }}-${{ runner.os }}-${{ runner.arch }}
 
     - name: Download and setup godot-cpp

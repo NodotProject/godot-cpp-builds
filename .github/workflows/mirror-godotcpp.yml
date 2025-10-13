@@ -79,7 +79,22 @@ jobs:
           echo "Found run id: $run_id"
 
       #######################################################
-      # 4️⃣  Download and unpack all artifacts from nightly.link
+      # 4️⃣  Clone godot-cpp source
+      #######################################################
+      - name: Clone godot-cpp source
+        if: steps.check_release.outputs.exists == 'false'
+        run: |
+          tag=${{ steps.get_latest_tag.outputs.tag }}
+          echo "📥 Cloning godot-cpp source at tag $tag"
+          git clone --depth 1 --branch ${tag} https://github.com/godotengine/godot-cpp.git godot-cpp-source
+
+          # Remove .git directory to reduce size
+          rm -rf godot-cpp-source/.git
+
+          echo "✅ godot-cpp source cloned"
+
+      #######################################################
+      # 5️⃣  Download and unpack all artifacts from nightly.link
       #######################################################
       - name: Download godot-cpp artifacts
         if: steps.check_release.outputs.exists == 'false'
@@ -87,7 +102,7 @@ jobs:
           run_id=${{ steps.get_run.outputs.run_id }}
           tag=${{ steps.get_latest_tag.outputs.tag }}
           mkdir -p download_temp
-          mkdir -p godot-cpp-prebuilt
+          mkdir -p godot-cpp-prebuilt/bin
 
           base="https://nightly.link/godotengine/godot-cpp/actions/runs/${run_id}"
 
@@ -109,7 +124,7 @@ jobs:
             echo "⬇️  Downloading $name"
             if curl -Lf -O "$url"; then
               echo "📦 Extracting $name"
-              unzip -q "$name" -d ../godot-cpp-prebuilt/
+              unzip -q "$name" -d ../godot-cpp-prebuilt/bin/
               rm "$name"
             else
               echo "❌  Failed $name, skipping."
@@ -117,13 +132,18 @@ jobs:
           done
 
           cd ..
+
+          # Copy godot-cpp source into the prebuilt directory
+          echo "📋 Copying godot-cpp source files"
+          cp -r godot-cpp-source/* godot-cpp-prebuilt/
+
           echo "🗜️  Creating final release archive"
           zip -r godot-cpp-prebuilt-${tag}.zip godot-cpp-prebuilt/
 
           echo "✅ Final archive created: godot-cpp-prebuilt-${tag}.zip"
 
       #######################################################
-      # 5️⃣  Create or update a release in this mirror repo
+      # 6️⃣  Create or update a release in this mirror repo
       #######################################################
       - name: Create / update release
         if: steps.check_release.outputs.exists == 'false'
@@ -134,9 +154,11 @@ jobs:
           body: |
             Mirror of godotengine/godot-cpp @ ${{ steps.get_latest_tag.outputs.tag }}
 
-            Includes prebuilt artifacts from the upstream successful CI run.
+            This package includes:
+            - Complete godot-cpp source code
+            - Prebuilt binaries for all platforms from the upstream successful CI run
 
-            All platform binaries are combined in a single archive for convenience.
+            All platform binaries and source are combined in a single archive for convenience.
           files: godot-cpp-prebuilt-${{ steps.get_latest_tag.outputs.tag }}.zip
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

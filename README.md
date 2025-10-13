@@ -6,10 +6,10 @@ Automated mirror of [godotengine/godot-cpp](https://github.com/godotengine/godot
 
 This repository provides two ways to speed up your GDExtension development:
 
-1. **Prebuilt Binaries**: Download precompiled godot-cpp libraries for all platforms
-2. **GitHub Action**: Automatically integrate prebuilt binaries into your CI/CD pipeline
+1. **Prebuilt Packages**: Download complete godot-cpp packages with source code and precompiled libraries for all platforms
+2. **GitHub Action**: Automatically integrate godot-cpp with prebuilt binaries into your CI/CD pipeline
 
-Building godot-cpp from source can take significant time. This repository automatically mirrors stable releases and provides precompiled binaries, saving you compilation time when developing Godot extensions.
+Building godot-cpp from source can take significant time. This repository automatically mirrors stable releases and provides precompiled binaries alongside the complete source code, saving you compilation time when developing Godot extensions.
 
 ## Available Platforms
 
@@ -132,14 +132,15 @@ jobs:
 
 ## How It Works
 
-### Automated Binary Builds
+### Automated Package Builds
 
 This repository uses GitHub Actions to:
 
 1. Check for new stable releases from godotengine/godot-cpp every 6 hours
-2. Download precompiled artifacts from the official CI builds
-3. Package and publish them as GitHub releases
-4. Skip processing if a release already exists for that version
+2. Clone the complete godot-cpp source code for the release tag
+3. Download precompiled artifacts from the official CI builds
+4. Package both source and binaries together as GitHub releases
+5. Skip processing if a release already exists for that version
 
 The workflow runs automatically but can also be triggered manually from the Actions tab.
 
@@ -147,32 +148,19 @@ The workflow runs automatically but can also be triggered manually from the Acti
 
 When you use the GitHub Action in your workflow:
 
-1. It checks if prebuilt binaries for the specified Godot version are cached
-2. If not cached, it downloads the prebuilt binaries from this repository's releases
-3. The binaries are extracted into your godot-cpp's `bin/` directory
-4. The binaries are cached for future workflow runs
+1. It checks if godot-cpp with prebuilt binaries for the specified Godot version is cached
+2. If not cached, it downloads the complete package (source + binaries) from this repository's releases
+3. The package is extracted into your specified godot-cpp directory
+4. Everything is cached for future workflow runs
 
 ## Requirements
 
-- Your project must have godot-cpp as a submodule or in the specified directory
-- The godot-cpp directory should contain the standard godot-cpp structure (headers, source files, etc.)
-- The prebuilt binaries must be available for your specified Godot version
+- The prebuilt package must be available for your specified Godot version
+- If using with an existing godot-cpp submodule, the action will replace it with the prebuilt version
 
 ## Troubleshooting
 
-### Error: godot-cpp directory not found
-
-Make sure you've checked out submodules:
-
-```yaml
-- uses: actions/checkout@v4
-  with:
-    submodules: recursive
-```
-
-Or specify the correct path with the `godot-cpp-path` input.
-
-### Error: Prebuilt binaries not found for version X
+### Error: Prebuilt package not found for version X
 
 Check that your specified version exists in the [releases](../../releases). The version format should match the release tags (e.g., `4.5-stable`).
 

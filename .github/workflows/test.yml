@@ -38,8 +38,9 @@ jobs:
       - name: Verify setup
         shell: bash
         run: |
-          echo "Checking if godot-cpp binaries were downloaded..."
+          echo "Checking if godot-cpp was downloaded correctly..."
 
+          # Check if bin directory exists
           if [ ! -d "${{ steps.setup.outputs.godot-cpp-path }}/bin" ]; then
             echo "Error: bin directory not found"
             exit 1
@@ -51,8 +52,23 @@ jobs:
             exit 1
           fi
 
-          echo "Success! Prebuilt binaries found:"
-          ls -lh ${{ steps.setup.outputs.godot-cpp-path }}/bin/
+          echo "✓ Prebuilt binaries found:"
+          ls -lh ${{ steps.setup.outputs.godot-cpp-path }}/bin/ | head -5
+
+          # Check if source files exist
+          if [ ! -f "${{ steps.setup.outputs.godot-cpp-path }}/SConstruct" ]; then
+            echo "Error: SConstruct not found - source files missing"
+            exit 1
+          fi
+
+          if [ ! -d "${{ steps.setup.outputs.godot-cpp-path }}/include" ]; then
+            echo "Error: include directory not found - source files missing"
+            exit 1
+          fi
+
+          echo "✓ Source files present"
+          echo "  - SConstruct: exists"
+          echo "  - include directory: exists"
 
           echo "Cache hit: ${{ steps.setup.outputs.cache-hit }}"
 
