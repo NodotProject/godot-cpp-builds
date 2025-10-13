@@ -9,7 +9,7 @@ This repository provides two ways to speed up your GDExtension development:
 1. **Prebuilt Packages**: Download complete godot-cpp packages with source code and precompiled libraries for all platforms
 2. **GitHub Action**: Automatically integrate godot-cpp with prebuilt binaries into your CI/CD pipeline
 
-Building godot-cpp from source can take significant time. This repository automatically mirrors stable releases and provides precompiled binaries alongside the complete source code, saving you compilation time when developing Godot extensions.
+Building godot-cpp from source can take significant time. This repository automatically mirrors stable releases and provides precompiled binaries alongside the complete source code with pre-generated headers, saving you both compilation time and header generation time when developing Godot extensions.
 
 ## Available Platforms
 
@@ -138,9 +138,10 @@ This repository uses GitHub Actions to:
 
 1. Check for new stable releases from godotengine/godot-cpp every 6 hours
 2. Clone the complete godot-cpp source code for the release tag
-3. Download precompiled artifacts from the official CI builds
-4. Package both source and binaries together as GitHub releases
-5. Skip processing if a release already exists for that version
+3. Generate binding headers using SCons (saves you from having to run this step)
+4. Download precompiled artifacts from the official CI builds
+5. Package source, generated headers, and binaries together as GitHub releases
+6. Skip processing if a release already exists for that version
 
 The workflow runs automatically but can also be triggered manually from the Actions tab.
 

@@ -93,6 +93,26 @@ jobs:
 
           echo "✅ godot-cpp source cloned"
 
+      - name: Install SCons
+        if: steps.check_release.outputs.exists == 'false'
+        run: |
+          echo "📦 Installing SCons"
+          sudo apt-get update
+          sudo apt-get install -y scons python3
+          echo "✅ SCons installed"
+
+      - name: Generate headers
+        if: steps.check_release.outputs.exists == 'false'
+        run: |
+          echo "🔨 Generating headers using SCons"
+          cd godot-cpp-source
+          scons platform=linux verbose=yes build_library=no
+
+          # Clean build artifacts but keep generated headers
+          scons -c
+
+          echo "✅ Headers generated"
+
       #######################################################
       # 5️⃣  Download and unpack all artifacts from nightly.link
       #######################################################
@@ -156,9 +176,10 @@ jobs:
 
             This package includes:
             - Complete godot-cpp source code
+            - Generated binding headers (via SCons)
             - Prebuilt binaries for all platforms from the upstream successful CI run
 
-            All platform binaries and source are combined in a single archive for convenience.
+            All platform binaries, generated headers, and source are combined in a single archive for convenience.
           files: godot-cpp-prebuilt-${{ steps.get_latest_tag.outputs.tag }}.zip
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
