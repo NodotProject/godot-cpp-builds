@@ -45,8 +45,15 @@ runs:
       if: steps.cache.outputs.cache-hit != 'true'
       shell: bash
       run: |
-        ${{ github.action_path }}/scripts/setup-godot-cpp.sh \
+        # Convert Windows path to Unix path for bash compatibility
+        SCRIPT_DIR="${{ github.action_path }}"
+        if [[ "$RUNNER_OS" == "Windows" ]]; then
+          SCRIPT_DIR=$(cygpath -u "$SCRIPT_DIR")
+        fi
+
+        bash "$SCRIPT_DIR/scripts/setup-godot-cpp.sh" \
           "${{ inputs.godot-version }}" \
           "${{ inputs.godot-cpp-path }}"
       env:
         GITHUB_OUTPUT: ${{ github.output }}
+        RUNNER_OS: ${{ runner.os }}

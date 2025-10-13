@@ -5,6 +5,11 @@ GODOT_VERSION=$1  # e.g., "4.5-stable"
 GODOT_CPP_PATH=$2
 BASE_URL="https://github.com/NodotProject/godot-cpp-builds/releases/download"
 
+# Convert Windows path to Unix path if on Windows
+if [[ -n "$RUNNER_OS" && "$RUNNER_OS" == "Windows" ]]; then
+  GODOT_CPP_PATH=$(cygpath -u "$GODOT_CPP_PATH")
+fi
+
 echo "Setting up prebuilt godot-cpp binaries for version: $GODOT_VERSION"
 
 # Verify godot-cpp directory exists (user's submodule)
