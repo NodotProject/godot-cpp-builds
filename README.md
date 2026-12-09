@@ -1,5 +1,7 @@
 # godot-cpp Prebuilt Binaries
 
+[![Discord](https://img.shields.io/discord/1089846386566111322?label=Discord&logo=discord&logoColor=white&color=5865F2)](https://discord.gg/3bRsXswsfv)
+
 Automated mirror of [godotengine/godot-cpp](https://github.com/godotengine/godot-cpp) with prebuilt binaries for all platforms, plus a GitHub Action for easy integration into your GDExtension projects.
 
 ## What is this?
