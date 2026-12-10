@@ -4,183 +4,275 @@ on:
   schedule:
     - cron: "0 */6 * * *"  # Every 6 hours
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Upstream godot-cpp tag to build and release (defaults to latest godot-*-stable)'
+        required: false
+        default: ''
+      force_rebuild:
+        description: 'Rebuild and overwrite release asset even if release already exists'
+        required: false
+        type: boolean
+        default: false
 
 jobs:
-  mirror:
+  prepare:
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.get_tag.outputs.tag }}
+      should_build: ${{ steps.check_release.outputs.should_build }}
+
+    steps:
+      - name: Determine target tag
+        id: get_tag
+        run: |
+          if [ -n "${{ inputs.tag }}" ]; then
+            latest_tag="${{ inputs.tag }}"
+          else
+            all_tags=$(curl -fsSL "https://api.github.com/repos/godotengine/godot-cpp/git/refs/tags" \
+              | jq -r '.[].ref' | sed 's#refs/tags/##')
+
+            # Only keep tags that end with "-stable" and contain no colon
+            filtered=$(echo "$all_tags" | grep -E '^godot-[0-9].*-stable$' | grep -v ':')
+
+            if [ -z "$filtered" ]; then
+              echo "No stable tags found!"
+              exit 1
+            fi
+
+            latest_tag=$(echo "$filtered" | sort -V | tail -n 1)
+          fi
+
+          if [ -z "$latest_tag" ]; then
+            echo "Target tag is empty!"
+            exit 1
+          fi
+
+          echo "tag=$latest_tag" >> "$GITHUB_OUTPUT"
+          echo "Target tag: $latest_tag"
+
+      - name: Check if release exists
+        id: check_release
+        run: |
+          tag="${{ steps.get_tag.outputs.tag }}"
+          echo "Checking if release exists for tag $tag"
+
+          http_code=$(curl -sS -o /tmp/release.json -w "%{http_code}" \
+            -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+            "https://api.github.com/repos/${{ github.repository }}/releases/tags/${tag}")
+
+          if [ "$http_code" = "200" ]; then
+            asset_size=$(jq -r --arg name "godot-cpp-prebuilt-${tag}.zip" \
+              '.assets[] | select(.name == $name) | .size' /tmp/release.json | head -n 1)
+            echo "Release exists for $tag (asset size: ${asset_size:-missing} bytes)"
+
+            if [ "${{ inputs.force_rebuild }}" = "true" ]; then
+              echo "force_rebuild is true, proceeding with rebuild"
+              echo "should_build=true" >> "$GITHUB_OUTPUT"
+            elif [ -z "$asset_size" ] || [ "$asset_size" -lt 10000000 ]; then
+              echo "Release asset is missing or unexpectedly small (<10MB), proceeding with rebuild"
+              echo "should_build=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "Release already has valid asset, skipping"
+              echo "should_build=false" >> "$GITHUB_OUTPUT"
+            fi
+          elif [ "$http_code" = "404" ]; then
+            echo "No release found for $tag, proceeding with build"
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Error checking release status (HTTP $http_code):"
+            cat /tmp/release.json
+            exit 1
+          fi
+
+  build:
+    needs: prepare
+    if: needs.prepare.outputs.should_build == 'true'
+    name: Build (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x86_64
+            os: ubuntu-22.04
+            platform: linux
+            windows-compiler: ""
+            artifact-path: bin/libgodot-cpp.linux.template_release.x86_64.a
+            flags: ""
+          - name: windows-msvc-x86_64
+            os: windows-2022
+            platform: windows
+            windows-compiler: msvc
+            artifact-path: bin/libgodot-cpp.windows.template_release.x86_64.lib
+            flags: ""
+          - name: windows-mingw-x86_64
+            os: windows-2022
+            platform: windows
+            windows-compiler: mingw
+            artifact-path: bin/libgodot-cpp.windows.template_release.x86_64.a
+            flags: "use_mingw=yes"
+          - name: macos-universal
+            os: macos-latest
+            platform: macos
+            windows-compiler: ""
+            artifact-path: bin/libgodot-cpp.macos.template_release.universal.a
+            flags: "arch=universal"
+          - name: android-arm64
+            os: ubuntu-22.04
+            platform: android
+            windows-compiler: ""
+            artifact-path: bin/libgodot-cpp.android.template_release.arm64.a
+            flags: "arch=arm64"
+          - name: ios-arm64
+            os: macos-latest
+            platform: ios
+            windows-compiler: ""
+            artifact-path: bin/libgodot-cpp.ios.template_release.arm64.a
+            flags: "arch=arm64"
+          - name: web-wasm32
+            os: ubuntu-22.04
+            platform: web
+            windows-compiler: ""
+            artifact-path: bin/libgodot-cpp.web.template_release.wasm32.a
+            flags: ""
+
+    steps:
+      - name: Clone godot-cpp source
+        shell: bash
+        run: |
+          tag="${{ needs.prepare.outputs.tag }}"
+          git clone --depth 1 --branch "$tag" https://github.com/godotengine/godot-cpp.git godot-cpp
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      - name: Setup Android NDK
+        if: matrix.platform == 'android'
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r28b
+          link-to-sdk: true
+
+      - name: Setup Emscripten
+        if: matrix.platform == 'web'
+        uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: 3.1.39
+          no-cache: true
+
+      - name: Setup MinGW
+        if: matrix.platform == 'windows' && matrix.windows-compiler == 'mingw'
+        uses: egor-tensin/setup-mingw@v2
+        with:
+          version: 12.2.0
+
+      - name: Install SCons
+        shell: bash
+        run: |
+          python -m pip install scons==4.4.0
+          scons --version
+
+      - name: Build godot-cpp library
+        shell: bash
+        run: |
+          cd godot-cpp
+          jobs=$(nproc 2>/dev/null || sysctl -n hw.logicalcpu 2>/dev/null || echo 4)
+          scons platform=${{ matrix.platform }} verbose=yes target=template_release ${{ matrix.flags }} -j"${jobs}"
+          ls -lh "${{ matrix.artifact-path }}"
+
+      - name: Upload built library
+        uses: actions/upload-artifact@v4
+        with:
+          name: godot-cpp-${{ matrix.name }}
+          path: godot-cpp/${{ matrix.artifact-path }}
+          if-no-files-found: error
+
+  package:
+    needs: [prepare, build]
+    if: needs.prepare.outputs.should_build == 'true'
+    runs-on: ubuntu-22.04
     permissions:
       contents: write
 
     steps:
-      - name: Checkout mirror repo
-        uses: actions/checkout@v4
-
-      #######################################################
-      # 1️⃣  Find the latest *-stable tag in godot-cpp
-      #######################################################
-      - name: Get latest stable tag
-        id: get_latest_tag
-        run: |
-          all_tags=$(curl -s "https://api.github.com/repos/godotengine/godot-cpp/git/refs/tags" \
-            | jq -r '.[].ref' | sed 's#refs/tags/##')
-
-          # Only keep tags that end with "-stable" and contain no colon
-          filtered=$(echo "$all_tags" | grep -E '^godot-[0-9].*-stable$' | grep -v ':')
-
-          if [ -z "$filtered" ]; then
-            echo "No stable tags found!"
-            exit 1
-          fi
-
-          latest_tag=$(echo "$filtered" | sort -V | tail -n 1)
-
-          echo "tag=$latest_tag" >> "$GITHUB_OUTPUT"
-          echo "Latest stable tag: $latest_tag"
-
-      #######################################################
-      # 2️⃣  Check if release already exists for this tag
-      #######################################################
-      - name: Check if release exists
-        id: check_release
-        run: |
-          tag="${{ steps.get_latest_tag.outputs.tag }}"
-          echo "Checking if release exists for tag $tag"
-
-          release_id=$(curl -s -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
-            "https://api.github.com/repos/${{ github.repository }}/releases/tags/${tag}" \
-            | jq -r '.id')
-
-          if [ "$release_id" != "null" ] && [ -n "$release_id" ]; then
-            echo "Release already exists for $tag (ID: $release_id)"
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "No release found for $tag, proceeding with mirror"
-            echo "exists=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      #######################################################
-      # 3️⃣  Get the latest successful workflow run for that tag
-      #######################################################
-      - name: Find latest successful workflow run
-        if: steps.check_release.outputs.exists == 'false'
-        id: get_run
-        run: |
-          tag="${{ steps.get_latest_tag.outputs.tag }}"
-          echo "Finding latest successful run for tag $tag"
-          run_id=$(curl -s "https://api.github.com/repos/godotengine/godot-cpp/actions/runs?branch=${tag}&status=success" \
-            | jq -r '.workflow_runs[0].id')
-
-          if [ -z "$run_id" ] || [ "$run_id" = "null" ]; then
-            echo "No successful run found for $tag"
-            exit 1
-          fi
-
-          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
-          echo "Found run id: $run_id"
-
-      #######################################################
-      # 4️⃣  Clone godot-cpp source
-      #######################################################
       - name: Clone godot-cpp source
-        if: steps.check_release.outputs.exists == 'false'
         run: |
-          tag=${{ steps.get_latest_tag.outputs.tag }}
-          echo "📥 Cloning godot-cpp source at tag $tag"
-          git clone --depth 1 --branch ${tag} https://github.com/godotengine/godot-cpp.git godot-cpp-source
+          tag="${{ needs.prepare.outputs.tag }}"
+          echo "Cloning godot-cpp source at tag $tag"
+          git clone --depth 1 --branch "$tag" https://github.com/godotengine/godot-cpp.git godot-cpp-prebuilt
+          rm -rf godot-cpp-prebuilt/.git
 
-          # Remove .git directory to reduce size
-          rm -rf godot-cpp-source/.git
-
-          echo "✅ godot-cpp source cloned"
-
-      - name: Install SCons
-        if: steps.check_release.outputs.exists == 'false'
-        run: |
-          echo "📦 Installing SCons"
-          sudo apt-get update
-          sudo apt-get install -y scons python3
-          echo "✅ SCons installed"
+      - name: Setup Python and SCons
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
 
       - name: Generate headers
-        if: steps.check_release.outputs.exists == 'false'
         run: |
-          echo "🔨 Generating headers using SCons"
-          cd godot-cpp-source
+          python -m pip install scons==4.4.0
+          cd godot-cpp-prebuilt
           scons platform=linux verbose=yes build_library=no
-
-          # Remove build artifacts but keep generated headers
           rm -f .sconsign.dblite compile_commands.json
           rm -rf __pycache__
 
-          echo "✅ Headers generated"
+      - name: Download built libraries
+        uses: actions/download-artifact@v4
+        with:
+          pattern: godot-cpp-*
+          path: godot-cpp-prebuilt/bin
+          merge-multiple: true
 
-      #######################################################
-      # 5️⃣  Download and unpack all artifacts from nightly.link
-      #######################################################
-      - name: Download godot-cpp artifacts
-        if: steps.check_release.outputs.exists == 'false'
+      - name: Verify package contents
         run: |
-          run_id=${{ steps.get_run.outputs.run_id }}
-          tag=${{ steps.get_latest_tag.outputs.tag }}
-          mkdir -p download_temp
-          mkdir -p godot-cpp-prebuilt/bin
-
-          base="https://nightly.link/godotengine/godot-cpp/actions/runs/${run_id}"
-
-          # Only download non-cmake files
-          urls=(
-            "${base}/godot-cpp-web-wasm32-release.zip"
-            "${base}/godot-cpp-android-arm64-release.zip"
-            "${base}/godot-cpp-linux-glibc2.27-x86_64-release.zip"
-            "${base}/godot-cpp-linux-mingw-x86_64-release.zip"
-            "${base}/godot-cpp-windows-msvc2019-x86_64-release.zip"
-            "${base}/godot-cpp-macos-universal-release.zip"
-            "${base}/godot-cpp-ios-arm64-release.zip"
+          expected_files=(
+            "godot-cpp-prebuilt/bin/libgodot-cpp.linux.template_release.x86_64.a"
+            "godot-cpp-prebuilt/bin/libgodot-cpp.windows.template_release.x86_64.lib"
+            "godot-cpp-prebuilt/bin/libgodot-cpp.windows.template_release.x86_64.a"
+            "godot-cpp-prebuilt/bin/libgodot-cpp.macos.template_release.universal.a"
+            "godot-cpp-prebuilt/bin/libgodot-cpp.android.template_release.arm64.a"
+            "godot-cpp-prebuilt/bin/libgodot-cpp.ios.template_release.arm64.a"
+            "godot-cpp-prebuilt/bin/libgodot-cpp.web.template_release.wasm32.a"
           )
 
-          cd download_temp
-
-          for url in "${urls[@]}"; do
-            name=$(basename "$url")
-            echo "⬇️  Downloading $name"
-            if curl -Lf -O "$url"; then
-              echo "📦 Extracting $name"
-              unzip -q "$name" -d ../godot-cpp-prebuilt/bin/
-              rm "$name"
-            else
-              echo "❌  Failed $name, skipping."
+          for f in "${expected_files[@]}"; do
+            if [ ! -s "$f" ]; then
+              echo "Error: Missing or empty binary: $f"
+              ls -la godot-cpp-prebuilt/bin/ || true
+              exit 1
             fi
           done
 
-          cd ..
+          if [ ! -f "godot-cpp-prebuilt/SConstruct" ] || [ ! -d "godot-cpp-prebuilt/gen" ]; then
+            echo "Error: Source files or generated headers missing"
+            exit 1
+          fi
 
-          # Copy godot-cpp source into the prebuilt directory
-          echo "📋 Copying godot-cpp source files"
-          cp -r godot-cpp-source/* godot-cpp-prebuilt/
+          echo "Verified binaries:"
+          ls -lh godot-cpp-prebuilt/bin/
 
-          echo "🗜️  Creating final release archive"
-          zip -r godot-cpp-prebuilt-${tag}.zip godot-cpp-prebuilt/
+      - name: Create release archive
+        run: |
+          tag="${{ needs.prepare.outputs.tag }}"
+          zip -r "godot-cpp-prebuilt-${tag}.zip" godot-cpp-prebuilt/
+          ls -lh "godot-cpp-prebuilt-${tag}.zip"
 
-          echo "✅ Final archive created: godot-cpp-prebuilt-${tag}.zip"
-
-      #######################################################
-      # 6️⃣  Create or update a release in this mirror repo
-      #######################################################
       - name: Create / update release
-        if: steps.check_release.outputs.exists == 'false'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.get_latest_tag.outputs.tag }}
-          name: "godot-cpp ${{ steps.get_latest_tag.outputs.tag }}"
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          name: "godot-cpp ${{ needs.prepare.outputs.tag }}"
           body: |
-            Mirror of godotengine/godot-cpp @ ${{ steps.get_latest_tag.outputs.tag }}
+            Mirror of godotengine/godot-cpp @ ${{ needs.prepare.outputs.tag }}
 
             This package includes:
             - Complete godot-cpp source code
             - Generated binding headers (via SCons)
-            - Prebuilt binaries for all platforms from the upstream successful CI run
+            - Prebuilt binaries for all platforms (Linux, Windows MSVC/MinGW, macOS Universal, Android arm64, iOS arm64, Web wasm32)
 
             All platform binaries, generated headers, and source are combined in a single archive for convenience.
-          files: godot-cpp-prebuilt-${{ steps.get_latest_tag.outputs.tag }}.zip
+          files: godot-cpp-prebuilt-${{ needs.prepare.outputs.tag }}.zip
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

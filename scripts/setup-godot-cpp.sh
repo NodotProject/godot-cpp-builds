@@ -17,7 +17,7 @@ PREBUILT_ZIP="godot-cpp-prebuilt-godot-$GODOT_VERSION.zip"
 RELEASE_URL="${BASE_URL}/godot-${GODOT_VERSION}/${PREBUILT_ZIP}"
 
 echo "Downloading godot-cpp package from: $RELEASE_URL"
-if ! curl -f -L "$RELEASE_URL" -o "/tmp/${PREBUILT_ZIP}"; then
+if ! curl -fsSL --retry 3 --retry-delay 2 "$RELEASE_URL" -o "/tmp/${PREBUILT_ZIP}"; then
   echo "Error: Prebuilt package not found for version $GODOT_VERSION"
   echo "Please check that this version exists at:"
   echo "https://github.com/NodotProject/godot-cpp-builds/releases"
@@ -26,8 +26,9 @@ fi
 
 # Extract everything to a temp directory
 echo "Extracting godot-cpp package..."
+rm -rf "/tmp/godot-cpp-prebuilt-extract"
 mkdir -p "/tmp/godot-cpp-prebuilt-extract"
-unzip -q "/tmp/${PREBUILT_ZIP}" -d "/tmp/godot-cpp-prebuilt-extract"
+unzip -oq "/tmp/${PREBUILT_ZIP}" -d "/tmp/godot-cpp-prebuilt-extract"
 
 # Create the target directory if it doesn't exist
 mkdir -p "$GODOT_CPP_PATH"
@@ -50,7 +51,7 @@ else
 fi
 
 # Verify binaries were copied
-if [ ! -d "$GODOT_CPP_PATH/bin" ] || [ "$(ls -A "$GODOT_CPP_PATH/bin/" 2>/dev/null | wc -l)" -eq 0 ]; then
+if [ ! -d "$GODOT_CPP_PATH/bin" ] || ( ! compgen -G "$GODOT_CPP_PATH/bin/*.a" > /dev/null && ! compgen -G "$GODOT_CPP_PATH/bin/*.lib" > /dev/null ); then
   echo "Error: No binaries found in $GODOT_CPP_PATH/bin/ after extraction"
   echo "Contents of godot-cpp directory:"
   ls -la "$GODOT_CPP_PATH/"
